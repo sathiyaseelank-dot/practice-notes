@@ -10,7 +10,11 @@
     input { flex: 1; min-width: 0; padding: 10px; font: inherit; }
     button { padding: 10px 14px; font: inherit; cursor: pointer; }
     ul { list-style: none; padding: 0; }
-    li { border: 1px solid #d1d5db; border-radius: 8px; padding: 12px; margin-top: 8px; overflow-wrap: anywhere; }
+    li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border: 1px solid #d1d5db; border-radius: 8px; padding: 12px; margin-top: 8px; overflow-wrap: anywhere; }
+    li.pinned { border-color: #f59e0b; background: #fffbeb; }
+    .note-body { flex: 1; min-width: 0; }
+    .pin-badge { display: inline-block; font-size: 0.75rem; font-weight: 600; color: #92400e; background: #fde68a; border-radius: 4px; padding: 2px 6px; margin-bottom: 4px; }
+    .pin-btn { flex-shrink: 0; padding: 6px 10px; font-size: 0.875rem; }
   </style>
 </head>
 <body>
@@ -34,12 +38,46 @@
         const notes = await response.json();
         list.replaceChildren(...notes.map((note) => {
           const item = document.createElement('li');
-          item.textContent = note.text;
+          if (note.pinned) item.classList.add('pinned');
+
+          const body = document.createElement('div');
+          body.className = 'note-body';
+          if (note.pinned) {
+            const badge = document.createElement('div');
+            badge.className = 'pin-badge';
+            badge.textContent = 'Pinned';
+            body.appendChild(badge);
+          }
+          const text = document.createElement('div');
+          text.textContent = note.text;
+          body.appendChild(text);
+
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'pin-btn';
+          button.textContent = note.pinned ? 'Unpin' : 'Pin';
+          button.addEventListener('click', () => togglePin(note));
+
+          item.append(body, button);
           return item;
         }));
         message.textContent = notes.length ? '' : 'No notes yet.';
       } catch {
         message.textContent = 'Could not load notes.';
+      }
+    }
+
+    async function togglePin(note) {
+      try {
+        const response = await fetch(`/api/notes/${note.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pinned: !note.pinned }),
+        });
+        if (!response.ok) throw new Error();
+        load();
+      } catch {
+        message.textContent = 'Could not update the note.';
       }
     }
 
