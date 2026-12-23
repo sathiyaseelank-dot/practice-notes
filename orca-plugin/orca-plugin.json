@@ -1,0 +1,29 @@
+{
+  "manifestVersion": 2,
+  "id": "agent-bridge",
+  "name": "Agent Bridge",
+  "version": "0.1.0",
+  "description": "Control the local Python Agent Bridge server and run tools from an Orca sidebar panel.",
+  "engines": {
+    "orca": ">=1.4.246"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "agent-bridge",
+        "title": "Agent Bridge",
+        "icon": "blocks",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    }
+  ]
+}
