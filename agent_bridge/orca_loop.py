@@ -211,6 +211,38 @@ class OrcaCLI:
             value = result
         return str(value or "")
 
+    def wait_until_send_ready(
+        self,
+        submit_selector: str,
+        *,
+        timeout_s: float = 30.0,
+        poll_s: float = 0.4,
+    ) -> bool:
+        """Poll until no Stop button is visible and submit_selector is enabled."""
+        selector_js = json.dumps(submit_selector)
+        expression = (
+            "(() => {"
+            " const stopBtn = Array.from(document.querySelectorAll('button'))"
+            "   .find(b => /stop/i.test(b.getAttribute('aria-label') || '') && !b.disabled);"
+            " if (stopBtn) return 'generating';"
+            f" const sendBtn = document.querySelector({selector_js});"
+            " if (sendBtn && !sendBtn.disabled) return 'ready';"
+            " return 'waiting';"
+            "})()"
+        )
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            try:
+                data = self._run_json(["eval", "--expression", expression, *self._browser_scope()])
+                result = data.get("result", data)
+                state = result.get("value", result.get("result", "")) if isinstance(result, dict) else result
+                if state == "ready":
+                    return True
+            except OrcaCLIError:
+                return False
+            time.sleep(poll_s)
+        return False
+
     def send_chat_message(
         self,
         text: str,
@@ -218,7 +250,7 @@ class OrcaCLI:
         input_selector: str = DEFAULT_INPUT_SELECTOR,
         submit_selector: str | None = None,
     ) -> None:
-        """Fill the web chat input box and submit it."""
+        """Fill the web chat input box and submit it once ready."""
         self._run(
             [
                 "fill",
@@ -230,7 +262,7 @@ class OrcaCLI:
             input_text=text,
         )
         if submit_selector:
-            time.sleep(0.3)
+            self.wait_until_send_ready(submit_selector)
             try:
                 self._run(["click", "--selector", submit_selector, *self._browser_scope()])
             except OrcaCLIError:
