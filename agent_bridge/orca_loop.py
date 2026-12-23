@@ -231,7 +231,10 @@ class OrcaCLI:
         )
         if submit_selector:
             time.sleep(0.3)
-            self._run(["click", "--selector", submit_selector, *self._browser_scope()])
+            try:
+                self._run(["click", "--selector", submit_selector, *self._browser_scope()])
+            except OrcaCLIError:
+                self._run(["keypress", "--key", "Enter", *self._browser_scope()])
         else:
             self._run(["keypress", "--key", "Enter", *self._browser_scope()])
 
