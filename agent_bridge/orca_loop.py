@@ -84,13 +84,14 @@ def parse_tool_call(text: str) -> dict[str, Any] | None:
     matches = TOOL_CALL_RE.findall(src)
     if matches:
         raw = matches[-1].strip()
-        if not raw:
-            return None
-        try:
-            payload = json.loads(raw)
-        except json.JSONDecodeError:
-            return None
-        return _validate_tool_payload(payload)
+        if raw:
+            try:
+                payload = json.loads(raw)
+                valid = _validate_tool_payload(payload)
+                if valid is not None:
+                    return valid
+            except json.JSONDecodeError:
+                pass
 
     decoder = json.JSONDecoder()
     last_valid: dict[str, Any] | None = None
@@ -229,6 +230,7 @@ class OrcaCLI:
             input_text=text,
         )
         if submit_selector:
+            time.sleep(0.3)
             self._run(["click", "--selector", submit_selector, *self._browser_scope()])
         else:
             self._run(["keypress", "--key", "Enter", *self._browser_scope()])
