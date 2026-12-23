@@ -1,6 +1,15 @@
 // The panel <-> worker contract, declared once: src/panel.tsx and src/worker.ts both read it.
 export type BridgeMode = 'allowlist' | 'confirm' | 'deny'
 
+export interface AuditEntry {
+  ts: string
+  source?: string
+  tool?: string
+  ok?: boolean
+  error?: string | null
+  event?: string
+}
+
 export interface BridgeStatus {
   running: boolean
   loopRunning: boolean
@@ -18,6 +27,10 @@ declare module 'orca' {
   interface PluginRequests {
     /** Current status of the local Agent Bridge server and Gemini loop. */
     'bridge.status': { output: BridgeStatus }
+    /** Recent audit log entries from `.agent-bridge/audit.jsonl`. */
+    'bridge.audit': { input?: { limit?: number }; output: { entries: AuditEntry[] } }
+    /** Return the pasteable tool_call system prompt. */
+    'bridge.prompt': { output: { prompt: string } }
     /** Start the local Agent Bridge server. */
     'bridge.start': {
       input: { workspace?: string; port?: number; mode?: BridgeMode }
@@ -27,7 +40,7 @@ declare module 'orca' {
     'bridge.stop': { output: BridgeStatus }
     /** Start the Gemini browser loop (`agent_bridge.cli orca-loop`). */
     'bridge.loop.start': {
-      input?: { workspace?: string; mode?: BridgeMode; page?: string }
+      input?: { workspace?: string; mode?: BridgeMode; page?: string; profile?: 'gemini' | 'chatgpt' | 'claude' }
       output: BridgeStatus
     }
     /** Stop the Gemini browser loop. */

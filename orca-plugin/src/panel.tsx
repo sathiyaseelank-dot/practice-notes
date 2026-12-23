@@ -12,14 +12,23 @@ import {
   Text,
   type PanelContext
 } from 'orca'
-import type { BridgeMode, BridgeStatus } from './protocol'
+import type { AuditEntry, BridgeMode, BridgeStatus } from './protocol'
+
+type SiteProfile = 'gemini' | 'chatgpt' | 'claude'
 
 const status = atom<BridgeStatus | null>(null)
 const busy = atom(false)
 const toolResult = atom<string | null>(null)
+const auditEntries = atom<AuditEntry[]>([])
+const siteProfile = atom<SiteProfile>('siteProfile', 'gemini', { persist: 'plugin' })
 
 function applyStatus(next: BridgeStatus): void {
   set(status, next)
+}
+
+async function refreshAudit(): Promise<void> {
+  const res = await plugin.request('bridge.audit', { limit: 8 })
+  set(auditEntries, res.entries)
 }
 
 async function startServer(): Promise<void> {
@@ -53,7 +62,8 @@ async function startLoop(): Promise<void> {
     const current = read(status)
     const next = await plugin.request('bridge.loop.start', {
       workspace: current?.workspace,
-      mode: current?.mode
+      mode: current?.mode,
+      profile: read(siteProfile)
     })
     applyStatus(next)
   } finally {
@@ -79,9 +89,15 @@ async function listFiles(): Promise<void> {
       args: { path: '.' }
     })
     set(toolResult, res.ok ? res.output : `Error: ${res.error ?? 'unknown error'}`)
+    await refreshAudit()
   } finally {
     set(busy, false)
   }
+}
+
+async function showPrompt(): Promise<void> {
+  const res = await plugin.request('bridge.prompt')
+  set(toolResult, res.prompt)
 }
 
 async function cycleMode(): Promise<void> {
@@ -101,15 +117,29 @@ async function cycleMode(): Promise<void> {
   }
 }
 
+function cycleProfile(): void {
+  const order: SiteProfile[] = ['gemini', 'chatgpt', 'claude']
+  const current = read(siteProfile)
+  set(siteProfile, order[(order.indexOf(current) + 1) % order.length])
+}
+
 export function setup(ctx: PanelContext): void {
-  ctx.subscriptions.push(plugin.on('bridge.changed', applyStatus))
+  ctx.subscriptions.push(
+    plugin.on('bridge.changed', (next) => {
+      applyStatus(next)
+      void refreshAudit()
+    })
+  )
   void plugin.request('bridge.status').then(applyStatus)
+  void refreshAudit()
 }
 
 export default function Panel() {
   const s = read(status)
   const isBusy = read(busy)
   const output = read(toolResult)
+  const entries = read(auditEntries)
+  const profile = read(siteProfile)
 
   return (
     <Stack gap="md">
@@ -125,7 +155,7 @@ export default function Panel() {
           Endpoint: {s ? `http://${s.host}:${s.port}` : '-'}
         </Text>
         <Text size="xs" muted>
-          Mode: {s?.mode ?? '-'}
+          Mode: {s?.mode ?? '-'} · Site: {profile}
         </Text>
         <Text size="xs" muted>
           Workspace: {s?.workspace ?? '-'}
@@ -144,20 +174,33 @@ export default function Panel() {
         )}
         {s?.loopRunning ? (
           <Button variant="ghost" disabled={isBusy} onPress={stopLoop}>
-            Stop Gemini Loop
+            Stop Loop
           </Button>
         ) : (
           <Button disabled={isBusy || s === null} onPress={startLoop}>
-            Start Gemini Loop
+            Start Loop
           </Button>
         )}
       </Row>
+
       <Row gap="xs">
         <Button variant="ghost" disabled={isBusy || s === null} onPress={cycleMode}>
           Mode: {s?.mode ?? '-'}
         </Button>
+        <Button variant="ghost" disabled={isBusy} onPress={cycleProfile}>
+          Site: {profile}
+        </Button>
+      </Row>
+
+      <Row gap="xs">
         <Button variant="ghost" disabled={isBusy} onPress={listFiles}>
           List Files
+        </Button>
+        <Button variant="ghost" disabled={isBusy} onPress={showPrompt}>
+          System Prompt
+        </Button>
+        <Button variant="ghost" disabled={isBusy} onPress={() => void refreshAudit()}>
+          Refresh Log
         </Button>
       </Row>
 
@@ -175,6 +218,19 @@ export default function Panel() {
         <Text size="xs" muted mono>
           {s.lastOutput}
         </Text>
+      ) : null}
+
+      {entries.length > 0 ? (
+        <Stack gap="xs">
+          <Text size="xs" muted>
+            Recent audit log ({entries.length}):
+          </Text>
+          {entries.map((entry, idx) => (
+            <Text key={`${entry.ts}-${idx}`} size="xs" mono muted>
+              {entry.tool ?? entry.event ?? 'event'} · {entry.ok === false ? 'ERR' : 'OK'} · {entry.source ?? '-'}
+            </Text>
+          ))}
+        </Stack>
       ) : null}
     </Stack>
   )

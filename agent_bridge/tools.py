@@ -39,6 +39,22 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "path": "string (optional, default '.')",
         },
     },
+    {
+        "name": "file_patch",
+        "description": "Replace an exact string occurrence inside a UTF-8 text file in the workspace.",
+        "args": {
+            "path": "string (required, relative to workspace)",
+            "target": "string (required, exact text to replace)",
+            "replacement": "string (required)",
+        },
+    },
+    {
+        "name": "file_delete",
+        "description": "Delete a file inside the workspace.",
+        "args": {
+            "path": "string (required, relative to workspace)",
+        },
+    },
 ]
 
 
@@ -148,11 +164,59 @@ def _tool_file_list(policy: Policy, args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _tool_file_patch(policy: Policy, args: dict[str, Any]) -> dict[str, Any]:
+    path_arg = args.get("path")
+    target_text = args.get("target")
+    replacement = args.get("replacement")
+    if not isinstance(path_arg, str):
+        raise ValueError("args.path must be a string")
+    if not isinstance(target_text, str) or not target_text:
+        raise ValueError("args.target must be a non-empty string")
+    if not isinstance(replacement, str):
+        raise ValueError("args.replacement must be a string")
+    target = policy.resolve_path(path_arg)
+    if not target.is_file():
+        raise FileNotFoundError(f"File not found: {path_arg}")
+    content = target.read_text(encoding="utf-8", errors="replace")
+    count = content.count(target_text)
+    if count == 0:
+        return {
+            "ok": False,
+            "error": "Target text not found in file",
+            "path": str(target.relative_to(policy.workspace)),
+        }
+    updated = content.replace(target_text, replacement, 1)
+    target.write_text(updated, encoding="utf-8")
+    return {
+        "ok": True,
+        "path": str(target.relative_to(policy.workspace)),
+        "replacements": 1,
+    }
+
+
+def _tool_file_delete(policy: Policy, args: dict[str, Any]) -> dict[str, Any]:
+    path_arg = args.get("path")
+    if not isinstance(path_arg, str):
+        raise ValueError("args.path must be a string")
+    target = policy.resolve_path(path_arg)
+    if not target.is_file():
+        raise FileNotFoundError(f"File not found: {path_arg}")
+    rel = str(target.relative_to(policy.workspace))
+    target.unlink()
+    return {
+        "ok": True,
+        "path": rel,
+        "deleted": True,
+    }
+
+
 TOOL_HANDLERS = {
     "shell_exec": _tool_shell_exec,
     "file_read": _tool_file_read,
     "file_write": _tool_file_write,
     "file_list": _tool_file_list,
+    "file_patch": _tool_file_patch,
+    "file_delete": _tool_file_delete,
 }
 
 
