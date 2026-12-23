@@ -27,7 +27,7 @@ TOOL_CALL_RE = re.compile(
 )
 
 DEFAULT_MESSAGE_SELECTOR = (
-    "[data-message-author-role='assistant'], .assistant-message, .message-assistant"
+    "[data-message-author-role='assistant'], .assistant-message, .message-assistant, model-response"
 )
 DEFAULT_INPUT_SELECTOR = "textarea, [contenteditable='true']"
 
@@ -59,22 +59,7 @@ def hash_message(text: str) -> str:
     return hashlib.sha256(text.strip().encode("utf-8", errors="replace")).hexdigest()
 
 
-def parse_tool_call(text: str) -> dict[str, Any] | None:
-    """Extract and validate the last ```tool_call ... ``` JSON block from text.
-
-    Returns a normalized dict ``{"tool": str, "args": dict}`` or ``None`` if no
-    valid ``tool_call`` block is found.
-    """
-    matches = TOOL_CALL_RE.findall(text or "")
-    if not matches:
-        return None
-    raw = matches[-1].strip()
-    if not raw:
-        return None
-    try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError:
-        return None
+def _validate_tool_payload(payload: Any) -> dict[str, Any] | None:
     if not isinstance(payload, dict):
         return None
     tool = payload.get("tool")
@@ -86,6 +71,44 @@ def parse_tool_call(text: str) -> dict[str, Any] | None:
     if not isinstance(args, dict):
         return None
     return {"tool": tool.strip(), "args": args}
+
+
+def parse_tool_call(text: str) -> dict[str, Any] | None:
+    """Extract and validate the last tool_call JSON block from text.
+
+    Prefers fenced ```tool_call ... ``` blocks; falls back to the last bare
+    JSON object containing a ``"tool"`` string (for UIs like Gemini that strip
+    markdown code fences when rendered).
+    """
+    src = text or ""
+    matches = TOOL_CALL_RE.findall(src)
+    if matches:
+        raw = matches[-1].strip()
+        if not raw:
+            return None
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+        return _validate_tool_payload(payload)
+
+    decoder = json.JSONDecoder()
+    last_valid: dict[str, Any] | None = None
+    idx = 0
+    while idx < len(src):
+        pos = src.find("{", idx)
+        if pos == -1:
+            break
+        try:
+            payload, end = decoder.raw_decode(src, pos)
+        except json.JSONDecodeError:
+            idx = pos + 1
+            continue
+        valid = _validate_tool_payload(payload)
+        if valid is not None:
+            last_valid = valid
+        idx = end
+    return last_valid
 
 
 def format_tool_result(result: dict[str, Any]) -> str:

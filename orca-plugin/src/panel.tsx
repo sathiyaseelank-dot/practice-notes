@@ -47,6 +47,30 @@ async function stopServer(): Promise<void> {
   }
 }
 
+async function startLoop(): Promise<void> {
+  set(busy, true)
+  try {
+    const current = read(status)
+    const next = await plugin.request('bridge.loop.start', {
+      workspace: current?.workspace,
+      mode: current?.mode
+    })
+    applyStatus(next)
+  } finally {
+    set(busy, false)
+  }
+}
+
+async function stopLoop(): Promise<void> {
+  set(busy, true)
+  try {
+    const next = await plugin.request('bridge.loop.stop')
+    applyStatus(next)
+  } finally {
+    set(busy, false)
+  }
+}
+
 async function listFiles(): Promise<void> {
   set(busy, true)
   try {
@@ -118,8 +142,19 @@ export default function Panel() {
             Start Server
           </Button>
         )}
+        {s?.loopRunning ? (
+          <Button variant="ghost" disabled={isBusy} onPress={stopLoop}>
+            Stop Gemini Loop
+          </Button>
+        ) : (
+          <Button disabled={isBusy || s === null} onPress={startLoop}>
+            Start Gemini Loop
+          </Button>
+        )}
+      </Row>
+      <Row gap="xs">
         <Button variant="ghost" disabled={isBusy || s === null} onPress={cycleMode}>
-          Mode
+          Mode: {s?.mode ?? '-'}
         </Button>
         <Button variant="ghost" disabled={isBusy} onPress={listFiles}>
           List Files

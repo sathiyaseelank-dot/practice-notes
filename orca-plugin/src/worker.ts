@@ -4,7 +4,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import type { BridgeMode, BridgeStatus } from './protocol'
 
 const CONFIG_KEY = 'bridge.config'
-const DEFAULT_WORKSPACE = '/home/inkyank-01/orca/workspaces/practice-notes/triggerfish'
+const DEFAULT_WORKSPACE = '/home/inkyank-01/practice-notes'
 const DEFAULT_HOST = '127.0.0.1'
 const DEFAULT_PORT = 8765
 const DEFAULT_MODE: BridgeMode = 'allowlist'
@@ -16,6 +16,7 @@ interface StoredConfig {
 }
 
 let serverProc: ChildProcess | null = null
+let loopProc: ChildProcess | null = null
 let lastError: string | null = null
 let lastOutput: string | null = null
 
@@ -43,6 +44,8 @@ async function saveConfig(orca: OrcaWorkerApi, config: StoredConfig): Promise<vo
 function buildStatus(config: StoredConfig): BridgeStatus {
   return {
     running: serverProc !== null && serverProc.exitCode === null,
+    loopRunning: loopProc !== null && loopProc.exitCode === null,
+    loopPid: loopProc?.pid ?? null,
     host: DEFAULT_HOST,
     port: config.port,
     mode: config.mode,
@@ -64,6 +67,35 @@ function stopProcess(): void {
     serverProc.kill('SIGTERM')
   }
   serverProc = null
+}
+
+function stopLoopProcess(): void {
+  if (loopProc && loopProc.exitCode === null) {
+    loopProc.kill('SIGTERM')
+  }
+  loopProc = null
+}
+
+function findGeminiPageId(): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile('orca', ['tab', 'list', '--json'], { timeout: 10_000 }, (err, stdout) => {
+      if (err) {
+        resolve(null)
+        return
+      }
+      try {
+        const parsed = JSON.parse(stdout) as {
+          result?: { tabs?: Array<{ browserPageId?: string; url?: string; active?: boolean }> }
+        }
+        const tabs = parsed.result?.tabs ?? []
+        const gemini = tabs.find((t) => typeof t.url === 'string' && t.url.includes('gemini.google.com'))
+        const fallback = tabs.find((t) => t.active) ?? tabs[0]
+        resolve(gemini?.browserPageId ?? fallback?.browserPageId ?? null)
+      } catch {
+        resolve(null)
+      }
+    })
+  })
 }
 
 function runToolCli(
@@ -158,6 +190,78 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('bridge.stop', async () => {
     const config = await loadConfig(orca)
     stopProcess()
+    return emitStatus(orca, config)
+  })
+
+  orca.panels.handle('bridge.loop.start', async (input) => {
+    const current = await loadConfig(orca)
+    const next: StoredConfig = {
+      workspace: input?.workspace?.trim() || current.workspace,
+      port: current.port,
+      mode: isBridgeMode(input?.mode) ? input.mode : current.mode
+    }
+    await saveConfig(orca, next)
+
+    stopLoopProcess()
+    lastError = null
+
+    const pageId = input?.page?.trim() || (await findGeminiPageId())
+    if (!pageId) {
+      lastError = 'No open browser tab found. Open gemini.google.com in an Orca tab first.'
+      return emitStatus(orca, next)
+    }
+
+    const child = spawn(
+      'python3',
+      [
+        '-m',
+        'agent_bridge.cli',
+        'orca-loop',
+        '--workspace',
+        next.workspace,
+        '--mode',
+        next.mode,
+        '--page',
+        pageId,
+        '--submit-selector',
+        'button[aria-label="Send message"]',
+        '--transport',
+        'local',
+        '--max-steps',
+        '50'
+      ],
+      { cwd: next.workspace, stdio: ['ignore', 'pipe', 'pipe'] }
+    )
+    loopProc = child
+    lastOutput = `Gemini loop attached to tab ${pageId}`
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      const text = chunk.toString().trim()
+      if (text) {
+        lastOutput = text
+        emitStatus(orca, next)
+      }
+    })
+    child.stderr?.on('data', (chunk: Buffer) => {
+      const text = chunk.toString().trim()
+      if (text) {
+        lastError = text
+        emitStatus(orca, next)
+      }
+    })
+    child.on('exit', () => {
+      if (loopProc === child) {
+        loopProc = null
+      }
+      emitStatus(orca, next)
+    })
+
+    return emitStatus(orca, next)
+  })
+
+  orca.panels.handle('bridge.loop.stop', async () => {
+    const config = await loadConfig(orca)
+    stopLoopProcess()
     return emitStatus(orca, config)
   })
 

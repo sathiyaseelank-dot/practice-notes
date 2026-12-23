@@ -3,6 +3,8 @@ export type BridgeMode = 'allowlist' | 'confirm' | 'deny'
 
 export interface BridgeStatus {
   running: boolean
+  loopRunning: boolean
+  loopPid: number | null
   host: string
   port: number
   mode: BridgeMode
@@ -14,7 +16,7 @@ export interface BridgeStatus {
 
 declare module 'orca' {
   interface PluginRequests {
-    /** Current status of the local Agent Bridge server. */
+    /** Current status of the local Agent Bridge server and Gemini loop. */
     'bridge.status': { output: BridgeStatus }
     /** Start the local Agent Bridge server. */
     'bridge.start': {
@@ -23,6 +25,13 @@ declare module 'orca' {
     }
     /** Stop the local Agent Bridge server. */
     'bridge.stop': { output: BridgeStatus }
+    /** Start the Gemini browser loop (`agent_bridge.cli orca-loop`). */
+    'bridge.loop.start': {
+      input?: { workspace?: string; mode?: BridgeMode; page?: string }
+      output: BridgeStatus
+    }
+    /** Stop the Gemini browser loop. */
+    'bridge.loop.stop': { output: BridgeStatus }
     /** Run a single tool call via `python3 -m agent_bridge.cli run`. */
     'bridge.run': {
       input: {
