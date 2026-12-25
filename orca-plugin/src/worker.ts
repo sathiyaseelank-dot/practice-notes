@@ -9,8 +9,10 @@ import {
   readRecentAudit,
   removePid,
   runToolCli,
+  sendPromptToTab,
   SERVER_PID_FILE,
   SITE_PROFILES,
+  START_PROMPT,
   SYSTEM_PROMPT,
   writePid,
   type SiteProfile
@@ -141,6 +143,15 @@ export default function activate(orca: OrcaWorkerApi): void {
         serverProc = null
         removePid(next.workspace, SERVER_PID_FILE)
       }
+      emitStatus(orca, next)
+    })
+
+    // Fire-and-forget: send the short tool_call JSON intro prompt to Gemini.
+    void findBrowserPageId(SITE_PROFILES.gemini.urlMatch).then(async (pageId) => {
+      if (!pageId) return
+      const res = await sendPromptToTab(pageId, START_PROMPT, SITE_PROFILES.gemini.submitSelector)
+      lastOutput = res.ok ? `Sent tool prompt to Gemini tab ${pageId}` : lastOutput
+      lastError = res.ok ? lastError : `Failed to send prompt to Gemini: ${res.error ?? 'unknown error'}`
       emitStatus(orca, next)
     })
 

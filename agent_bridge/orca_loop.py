@@ -142,6 +142,8 @@ class OrcaAgentLoop:
 
     def step(self) -> dict[str, Any]:
         """Run a single poll -> parse -> dedup -> policy -> execute -> submit cycle."""
+        if hasattr(self.orca, "is_generating") and self.orca.is_generating():
+            return {"status": "generating"}
         message = self.orca.read_latest_message(self.config.message_selector)
         tool_call = parse_tool_call(message)
         if tool_call is None:
@@ -186,7 +188,7 @@ class OrcaAgentLoop:
                 if self.config.once:
                     stop_reason = "once"
                     break
-                if outcome["status"] in {"no_tool_call", "duplicate"}:
+                if outcome["status"] in {"generating", "no_tool_call", "duplicate"}:
                     time.sleep(self.config.poll_interval_s)
         except KeyboardInterrupt:
             stop_reason = "interrupted"

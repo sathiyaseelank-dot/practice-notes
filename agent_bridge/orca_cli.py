@@ -5,11 +5,18 @@ from __future__ import annotations
 import json
 import subprocess
 import time
-import uuid
 from typing import Any, Callable
 
 from .orca_parse import DEFAULT_INPUT_SELECTOR, DEFAULT_MESSAGE_SELECTOR
-from .tools import _truncate
+from .orca_terminal import _extract_sentinel_output, execute_in_orca_terminal
+
+__all__ = [
+    "OrcaCLI",
+    "OrcaCLIError",
+    "RunnerFn",
+    "_extract_sentinel_output",
+    "execute_in_orca_terminal",
+]
 
 RunnerFn = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -95,7 +102,15 @@ class OrcaCLI:
         expression = (
             "(() => {"
             f" const els = document.querySelectorAll({selector_js});"
-            " if (els.length > 0) return (els[els.length - 1].innerText || els[els.length - 1].textContent || '').trim();"
+            " if (els.length > 0) {"
+            "   const el = els[els.length - 1];"
+            "   const codes = el.querySelectorAll('pre');"
+            "   if (codes.length > 0) {"
+            "     const raw = (codes[codes.length - 1].textContent || '').trim();"
+            "     if (raw) return raw;"
+            "   }"
+            "   return (el.innerText || el.textContent || '').trim();"
+            " }"
             " return (document.body ? (document.body.innerText || '') : '').trim();"
             "})()"
         )
@@ -106,6 +121,25 @@ class OrcaCLI:
         else:
             value = result
         return str(value or "")
+
+    def is_generating(self) -> bool:
+        """Return True if a Stop button is currently visible and enabled."""
+        expression = (
+            "(() => {"
+            " const stopBtn = Array.from(document.querySelectorAll('button'))"
+            "   .find(b => /stop/i.test(b.getAttribute('aria-label') || '') && !b.disabled);"
+            " return Boolean(stopBtn);"
+            "})()"
+        )
+        try:
+            data = self._run_json(["eval", "--expression", expression, *self._browser_scope()])
+        except OrcaCLIError:
+            return False
+        result = data.get("result", data)
+        value = result.get("value", result.get("result", False)) if isinstance(result, dict) else result
+        if isinstance(value, bool):
+            return value
+        return value.strip().lower() == "true" if isinstance(value, str) else bool(value)
 
     def wait_until_send_ready(
         self,
@@ -139,6 +173,27 @@ class OrcaCLI:
             time.sleep(poll_s)
         return False
 
+    def dismiss_not_now_if_present(self) -> bool:
+        """Click a visible 'Not now' button (e.g. Gemini sign-in prompt) if present."""
+        expression = (
+            "(() => {"
+            " const btn = Array.from(document.querySelectorAll('button'))"
+            "   .find(b => !b.disabled && /^not\\s+now$/i.test((b.innerText || b.textContent || '').trim()));"
+            " if (!btn) return false;"
+            " btn.click();"
+            " return true;"
+            "})()"
+        )
+        try:
+            data = self._run_json(["eval", "--expression", expression, *self._browser_scope()])
+        except OrcaCLIError:
+            return False
+        result = data.get("result", data)
+        value = result.get("value", result.get("result", False)) if isinstance(result, dict) else result
+        if isinstance(value, bool):
+            return value
+        return value.strip().lower() == "true" if isinstance(value, str) else bool(value)
+
     def send_chat_message(
         self,
         text: str,
@@ -147,6 +202,7 @@ class OrcaCLI:
         submit_selector: str | None = None,
     ) -> None:
         """Fill the web chat input box and submit it once ready."""
+        self.dismiss_not_now_if_present()
         self._run(
             ["fill", "--selector", input_selector, "--value-stdin", *self._browser_scope()],
             input_text=text,
@@ -159,6 +215,7 @@ class OrcaCLI:
                 self._run(["keypress", "--key", "Enter", *self._browser_scope()])
         else:
             self._run(["keypress", "--key", "Enter", *self._browser_scope()])
+        self.dismiss_not_now_if_present()
 
     def list_terminals(self) -> list[dict[str, Any]]:
         args = ["terminal", "list"]
@@ -189,66 +246,3 @@ class OrcaCLI:
         data = self._run_json(args)
         term = data.get("result", {}).get("terminal")
         return term if isinstance(term, dict) else data
-
-
-def _extract_sentinel_output(lines: list[str], sentinel: str) -> tuple[bool, int | None, str]:
-    """Check collected terminal lines for ``<sentinel>:<exit_code>``."""
-    collected: list[str] = []
-    for line in lines:
-        if sentinel in line:
-            after = line.split(sentinel, 1)[1].lstrip(":").strip()
-            try:
-                exit_code = int(after.split()[0])
-            except (ValueError, IndexError):
-                exit_code = None
-            return True, exit_code, "\n".join(collected)
-        collected.append(line)
-    return False, None, "\n".join(collected)
-
-
-def execute_in_orca_terminal(
-    orca: OrcaCLI,
-    terminal_handle: str,
-    command: str,
-    *,
-    timeout_s: float = 30.0,
-    poll_interval_s: float = 0.25,
-    max_output_bytes: int = 64 * 1024,
-) -> dict[str, Any]:
-    """Run ``command`` in an Orca terminal and capture output via a sentinel line."""
-    before = orca.terminal_read(terminal_handle, limit=1)
-    cursor = before.get("nextCursor")
-
-    sentinel = f"__AGENT_BRIDGE_DONE_{uuid.uuid4().hex[:12]}__"
-    wrapped = f"{command}; echo {sentinel}:$?"
-    orca.terminal_send(terminal_handle, wrapped, enter=True)
-
-    deadline = time.monotonic() + timeout_s
-    lines: list[str] = []
-    while time.monotonic() < deadline:
-        chunk = orca.terminal_read(terminal_handle, cursor=cursor, limit=200)
-        cursor = chunk.get("nextCursor", cursor)
-        tail = chunk.get("tail") or []
-        if isinstance(tail, list):
-            lines.extend(str(item) for item in tail)
-        done, exit_code, output = _extract_sentinel_output(lines, sentinel)
-        if done:
-            stdout, truncated = _truncate(output, max_output_bytes)
-            return {
-                "ok": exit_code == 0,
-                "exit_code": exit_code,
-                "stdout": stdout,
-                "stderr": "",
-                "truncated": truncated,
-                "transport": "terminal",
-            }
-        time.sleep(poll_interval_s)
-
-    output, truncated = _truncate("\n".join(lines), max_output_bytes)
-    return {
-        "ok": False,
-        "error": f"Command timed out after {timeout_s}s in Orca terminal {terminal_handle}",
-        "stdout": output,
-        "truncated": truncated,
-        "transport": "terminal",
-    }

@@ -31,6 +31,31 @@ export const SITE_PROFILES: Record<
   }
 }
 
+export const START_PROMPT = `You are collaborating with a user whose local client intercepts a single JSON block in your reply when you want to run a tool on their machine, executes it locally, and returns a \`tool_result\` block in the next message.
+
+When you want to call a tool, output a JSON block using this schema:
+\`\`\`json
+{
+  "tool": "<tool_name>",
+  "args": { ... }
+}
+\`\`\`
+
+Available tools:
+- shell_exec: {"command": "string", "cwd": ".", "timeout_s": 15}
+- file_read: {"path": "relative/path"}
+- file_write: {"path": "relative/path", "content": "string"}
+- file_patch: {"path": "relative/path", "target": "exact string", "replacement": "string"}
+- file_delete: {"path": "relative/path"}
+- file_list: {"path": "."}
+
+Important rules for this loop:
+- Do not emit tool_call fences or tool_result blocks yourself—use a standard json block with "tool" and "args".
+- After emitting a tool call JSON block, wait for the user's next turn containing the tool_result before acting on the result.
+- If a tool_result comes back with "error_type": "permission_denied" ("Denied by user"), do not keep retrying the same command blindly—check paths, list files, or ask/explain how to proceed.
+
+Start by listing the workspace root with file_list on ".".`
+
 export const SYSTEM_PROMPT = `You have access to a local tool runner connected to this chat.
 When you need to inspect files, edit files, or run a command, output ONLY a fenced \`tool_call\` block containing valid JSON:
 
@@ -134,6 +159,59 @@ export function findBrowserPageId(urlMatch: string): Promise<string | null> {
       }
     })
   })
+}
+
+export function sendPromptToTab(
+  pageId: string,
+  prompt: string,
+  submitSelector?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const inputSelector = "textarea, [contenteditable='true']"
+  const dismissNotNow = (): Promise<void> =>
+    new Promise((resolve) => {
+      const expr =
+        "(() => { const b = Array.from(document.querySelectorAll('button')).find(x => !x.disabled && /^not\\s+now$/i.test((x.innerText || x.textContent || '').trim())); if (b) { b.click(); return true; } return false; })()"
+      execFile('orca', ['eval', '--expression', expr, '--page', pageId, '--json'], { timeout: 10_000 }, () =>
+        resolve()
+      )
+    })
+
+  return dismissNotNow().then(
+    () =>
+      new Promise((resolve) => {
+        const fillProc = execFile(
+          'orca',
+          ['fill', '--selector', inputSelector, '--value-stdin', '--page', pageId],
+          { timeout: 15_000 },
+          (err, _stdout, stderr) => {
+            if (err) {
+              resolve({ ok: false, error: (stderr || err.message).trim() })
+              return
+            }
+            const pressEnter = () => {
+              execFile('orca', ['keypress', '--key', 'Enter', '--page', pageId], { timeout: 10_000 }, (kErr, _s, kStderr) => {
+                void dismissNotNow().finally(() => {
+                  if (kErr) resolve({ ok: false, error: (kStderr || kErr.message).trim() })
+                  else resolve({ ok: true })
+                })
+              })
+            }
+            if (!submitSelector) {
+              pressEnter()
+              return
+            }
+            execFile('orca', ['click', '--selector', submitSelector, '--page', pageId], { timeout: 10_000 }, (cErr) => {
+              if (cErr) {
+                pressEnter()
+                return
+              }
+              void dismissNotNow().finally(() => resolve({ ok: true }))
+            })
+          }
+        )
+        fillProc.stdin?.end(prompt)
+      })
+  )
 }
 
 export function runToolCli(

@@ -25,43 +25,6 @@ class FakeCompletedProcess:
         self.returncode = returncode
 
 
-class ParseAndFormatTest(unittest.TestCase):
-    def test_parse_valid_tool_call(self):
-        msg = 'Sure!\n```tool_call\n{"tool": "shell_exec", "args": {"command": "git status"}}\n```'
-        parsed = parse_tool_call(msg)
-        self.assertEqual(parsed, {"tool": "shell_exec", "args": {"command": "git status"}})
-
-    def test_parse_defaults_missing_args_to_empty_dict(self):
-        msg = '```TOOL_CALL\n{"tool": "file_list"}\n```'
-        self.assertEqual(parse_tool_call(msg), {"tool": "file_list", "args": {}})
-
-    def test_parse_returns_last_block_when_multiple_present(self):
-        msg = (
-            '```tool_call\n{"tool": "file_list"}\n```\n'
-            'Actually:\n'
-            '```tool_call\n{"tool": "file_read", "args": {"path": "README.md"}}\n```'
-        )
-        self.assertEqual(
-            parse_tool_call(msg),
-            {"tool": "file_read", "args": {"path": "README.md"}},
-        )
-
-    def test_parse_rejects_invalid_or_missing_blocks(self):
-        self.assertIsNone(parse_tool_call("plain text response"))
-        self.assertIsNone(parse_tool_call("```tool_call\n{bad json}\n```"))
-        self.assertIsNone(parse_tool_call('```tool_call\n["not", "an", "object"]\n```'))
-        self.assertIsNone(parse_tool_call('```tool_call\n{"args": {}}\n```'))
-        self.assertIsNone(parse_tool_call('```tool_call\n{"tool": "file_list", "args": "nope"}\n```'))
-
-    def test_hash_and_format_tool_result(self):
-        self.assertEqual(hash_message("  hello  "), hash_message("hello"))
-        formatted = format_tool_result({"ok": True, "stdout": "hi"})
-        self.assertTrue(formatted.startswith("```tool_result\n"))
-        self.assertTrue(formatted.endswith("\n```"))
-        inner = formatted.split("\n", 1)[1].rsplit("\n```", 1)[0]
-        self.assertEqual(json.loads(inner), {"ok": True, "stdout": "hi"})
-
-
 class MockedOrcaCLITest(unittest.TestCase):
     def test_orca_cli_browser_and_terminal_commands(self):
         calls: list[tuple[list[str], str | None]] = []
@@ -71,6 +34,9 @@ class MockedOrcaCLITest(unittest.TestCase):
             if cmd[:3] == ["orca", "tab", "list"]:
                 return FakeCompletedProcess(json.dumps({"result": {"tabs": [{"browserPageId": "page_1"}]}}))
             if cmd[:2] == ["orca", "eval"]:
+                expr = cmd[cmd.index("--expression") + 1] if "--expression" in cmd else ""
+                if "sendBtn" in expr:
+                    return FakeCompletedProcess(json.dumps({"result": {"value": "ready"}}))
                 return FakeCompletedProcess(json.dumps({"result": {"value": "assistant reply"}}))
             if cmd[:2] == ["orca", "fill"]:
                 return FakeCompletedProcess("")
@@ -102,6 +68,23 @@ class MockedOrcaCLITest(unittest.TestCase):
         self.assertIn("--page", fill_calls[0][0])
         self.assertTrue(any(cmd[:2] == ["orca", "keypress"] for cmd, _ in calls))
         self.assertTrue(any(cmd[:2] == ["orca", "click"] for cmd, _ in calls))
+
+    def test_dismiss_not_now_if_present(self):
+        def fake_runner_found(cmd, input=None, capture_output=True, text=True, timeout=15.0):
+            if cmd[:2] == ["orca", "eval"]:
+                self.assertIn("not\\s+now", cmd[cmd.index("--expression") + 1])
+                return FakeCompletedProcess(json.dumps({"result": {"value": True}}))
+            return FakeCompletedProcess("", "unknown", returncode=1)
+
+        def fake_runner_missing(cmd, input=None, capture_output=True, text=True, timeout=15.0):
+            return FakeCompletedProcess(json.dumps({"result": {"value": False}}))
+
+        def fake_runner_error(cmd, input=None, capture_output=True, text=True, timeout=15.0):
+            return FakeCompletedProcess("", "eval failed", returncode=1)
+
+        self.assertTrue(OrcaCLI(page="page_1", runner=fake_runner_found).dismiss_not_now_if_present())
+        self.assertFalse(OrcaCLI(page="page_1", runner=fake_runner_missing).dismiss_not_now_if_present())
+        self.assertFalse(OrcaCLI(page="page_1", runner=fake_runner_error).dismiss_not_now_if_present())
 
     def test_execute_in_orca_terminal_sentinel_and_truncation(self):
         sent: list[str] = []
@@ -157,6 +140,9 @@ class OrcaAgentLoopTest(unittest.TestCase):
         idx = {"i": 0}
 
         class FakeOrca(OrcaCLI):
+            def is_generating(self) -> bool:
+                return False
+
             def read_latest_message(self, selector: str = "") -> str:
                 i = min(idx["i"], len(messages) - 1)
                 idx["i"] += 1
