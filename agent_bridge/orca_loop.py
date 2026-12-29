@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -44,6 +45,7 @@ class OrcaLoopConfig:
     poll_interval_s: float = 1.5
     command_timeout_s: float = 30.0
     max_steps: int = 20
+    max_repeats: int = 3
     once: bool = False
     dry_run: bool = False
 
@@ -54,6 +56,7 @@ class OrcaAgentLoop:
     orca: OrcaCLI
     config: OrcaLoopConfig = field(default_factory=OrcaLoopConfig)
     seen_hashes: set[str] = field(default_factory=set)
+    recent_calls: list[str] = field(default_factory=list)
     steps_executed: int = 0
 
     def _resolve_terminal_handle(self) -> str | None:
@@ -180,6 +183,18 @@ class OrcaAgentLoop:
                     "tool_call": tool_call,
                 }
 
+        call_sig = json.dumps(tool_call, sort_keys=True)
+        if (
+            self.config.max_repeats > 0
+            and len(self.recent_calls) >= self.config.max_repeats
+            and all(s == call_sig for s in self.recent_calls[-self.config.max_repeats :])
+        ):
+            self.policy.audit.record(
+                {"source": "orca-loop", "event": "loop_detected", "tool": tool_call.get("tool"), "args": tool_call.get("args", {}), "ok": False}
+            )
+            return {"status": "loop_detected", "hash": digest, "tool_call": tool_call}
+
+        self.recent_calls.append(call_sig)
         self.steps_executed += 1
 
         if self.config.dry_run:
@@ -214,7 +229,7 @@ class OrcaAgentLoop:
                 if self.config.once:
                     stop_reason = "once"
                     break
-                if outcome["status"] in {"generating", "no_tool_call", "duplicate", "skipped_for_human"}:
+                if outcome["status"] in {"generating", "no_tool_call", "duplicate", "skipped_for_human", "loop_detected"}:
                     time.sleep(self.config.poll_interval_s)
         except KeyboardInterrupt:
             stop_reason = "interrupted"

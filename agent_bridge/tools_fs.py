@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .policy import Policy
+from .safety import is_sensitive_path
 
 IGNORED_DIRS = {".git", "target", "node_modules", "__pycache__", ".agent-bridge"}
 
@@ -58,6 +59,8 @@ def _tool_file_search(policy: Policy, args: dict[str, Any]) -> dict[str, Any]:
     matches: list[dict[str, Any]] = []
     truncated = False
     for file_path in _iter_files(target, policy.workspace):
+        if is_sensitive_path(file_path, policy.workspace):
+            continue
         if glob_pat and not fnmatch.fnmatch(file_path.name, glob_pat):
             continue
         try:

@@ -6,6 +6,7 @@ import subprocess
 from typing import Any
 
 from .policy import Policy
+from .safety import check_tool_permission, redact_secrets
 from .tool_schemas import TOOL_SCHEMAS
 from .tools_dev import DEV_TOOL_HANDLERS
 from .tools_fs import FS_TOOL_HANDLERS
@@ -218,7 +219,11 @@ def execute_tool(
         return result
 
     try:
+        allowed, reason = check_tool_permission(policy, tool_name, args)
+        if not allowed:
+            raise PermissionError(reason)
         result = handler(policy, args)
+        result = redact_secrets(result)
     except PermissionError as exc:
         result = {"ok": False, "error": str(exc), "error_type": "permission_denied"}
     except (ValueError, FileNotFoundError, NotADirectoryError) as exc:
