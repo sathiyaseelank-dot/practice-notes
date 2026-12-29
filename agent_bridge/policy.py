@@ -26,6 +26,10 @@ DEFAULT_ALLOWLIST = (
     "git diff",
     "git log",
     "python3 -m unittest",
+    "python3 -m pytest",
+    "pytest",
+    "npm test",
+    "orca",
 )
 
 STATE_DIR_NAME = ".agent-bridge"
@@ -97,7 +101,7 @@ class Policy:
     workspace: Path
     token: str
     log_path: Path
-    mode: str = "allowlist"  # "allowlist" | "confirm" | "deny"
+    mode: str = "allowlist"  # "allowlist" | "confirm" | "deny" | "full"
     allowlist: tuple[str, ...] = DEFAULT_ALLOWLIST
     max_output_bytes: int = 64 * 1024
     default_timeout_s: float = 15.0
@@ -107,7 +111,7 @@ class Policy:
 
     def __post_init__(self) -> None:
         self.workspace = self.workspace.resolve()
-        if self.mode not in {"allowlist", "confirm", "deny"}:
+        if self.mode not in {"allowlist", "confirm", "deny", "full"}:
             raise ValueError(f"Unsupported mode: {self.mode}")
         self.audit = AuditLogger(self.log_path)
 
@@ -129,6 +133,8 @@ class Policy:
             return False, "Empty command"
         if self.mode == "deny":
             return False, "Shell execution is disabled (mode=deny)"
+        if self.mode == "full":
+            return True, "allowed_by_full_access"
         if self.mode == "allowlist":
             if command_matches_allowlist(command, self.allowlist):
                 return True, "allowed_by_allowlist"

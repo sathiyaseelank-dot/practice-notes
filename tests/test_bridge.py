@@ -119,6 +119,18 @@ class BridgeTest(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertEqual(res["error_type"], "permission_denied")
 
+    def test_full_mode_allows_arbitrary_commands(self):
+        full_policy = Policy(
+            workspace=self.workspace,
+            token=self.token,
+            log_path=self.log_path,
+            mode="full",
+        )
+        res = execute_tool(full_policy, "shell_exec", {"command": "echo a ; echo b"})
+        self.assertTrue(res["ok"])
+        self.assertIn("a", res["stdout"])
+        self.assertIn("b", res["stdout"])
+
     def test_audit_log_records_events(self):
         execute_tool(self.policy, "file_list", {"path": "."}, source="test")
         lines = [json.loads(line) for line in self.log_path.read_text().splitlines()]

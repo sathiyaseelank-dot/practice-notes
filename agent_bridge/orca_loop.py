@@ -14,6 +14,7 @@ from .orca_parse import (
     format_tool_result,
     hash_message,
     parse_tool_call,
+    should_auto_execute_bash,
 )
 from .policy import Policy
 from .tools import execute_tool
@@ -154,6 +155,31 @@ class OrcaAgentLoop:
             return {"status": "duplicate", "hash": digest}
 
         self.seen_hashes.add(digest)
+
+        inferred = bool(tool_call.pop("_inferred", False))
+        if inferred and tool_call.get("tool") == "shell_exec":
+            allowed, reason = should_auto_execute_bash(
+                str(tool_call.get("args", {}).get("command", "")),
+                message,
+            )
+            if not allowed:
+                self.policy.audit.record(
+                    {
+                        "source": "orca-loop",
+                        "event": "skipped_for_human",
+                        "reason": reason,
+                        "tool": "shell_exec",
+                        "args": tool_call.get("args", {}),
+                        "ok": False,
+                    }
+                )
+                return {
+                    "status": "skipped_for_human",
+                    "hash": digest,
+                    "reason": reason,
+                    "tool_call": tool_call,
+                }
+
         self.steps_executed += 1
 
         if self.config.dry_run:
@@ -188,7 +214,7 @@ class OrcaAgentLoop:
                 if self.config.once:
                     stop_reason = "once"
                     break
-                if outcome["status"] in {"generating", "no_tool_call", "duplicate"}:
+                if outcome["status"] in {"generating", "no_tool_call", "duplicate", "skipped_for_human"}:
                     time.sleep(self.config.poll_interval_s)
         except KeyboardInterrupt:
             stop_reason = "interrupted"

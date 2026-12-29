@@ -1,5 +1,5 @@
 // The panel <-> worker contract, declared once: src/panel.tsx and src/worker.ts both read it.
-export type BridgeMode = 'allowlist' | 'confirm' | 'deny'
+export type BridgeMode = 'allowlist' | 'confirm' | 'deny' | 'full'
 
 export interface AuditEntry {
   ts: string

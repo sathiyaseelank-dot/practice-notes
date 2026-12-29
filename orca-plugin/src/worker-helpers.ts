@@ -151,7 +151,9 @@ export function findBrowserPageId(urlMatch: string): Promise<string | null> {
           result?: { tabs?: Array<{ browserPageId?: string; url?: string; active?: boolean }> }
         }
         const tabs = parsed.result?.tabs ?? []
-        const preferred = tabs.find((t) => typeof t.url === 'string' && t.url.includes(urlMatch))
+        const matches = (t: { url?: string }) => typeof t.url === 'string' && t.url.includes(urlMatch)
+        const activeMatch = tabs.find((t) => t.active && matches(t))
+        const preferred = activeMatch ?? tabs.find(matches)
         const fallback = tabs.find((t) => t.active) ?? tabs[0]
         resolve(preferred?.browserPageId ?? fallback?.browserPageId ?? null)
       } catch {
@@ -166,7 +168,7 @@ export function sendPromptToTab(
   prompt: string,
   submitSelector?: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const inputSelector = "textarea, [contenteditable='true']"
+  const inputSelector = "div[role='textbox'][contenteditable='true'], textarea"
   const dismissNotNow = (): Promise<void> =>
     new Promise((resolve) => {
       const expr =

@@ -7,7 +7,7 @@ import subprocess
 import time
 from typing import Any, Callable
 
-from .orca_parse import DEFAULT_INPUT_SELECTOR, DEFAULT_MESSAGE_SELECTOR
+from .orca_parse import DEFAULT_INPUT_SELECTOR, DEFAULT_MESSAGE_SELECTOR, build_read_latest_js
 from .orca_terminal import _extract_sentinel_output, execute_in_orca_terminal
 
 __all__ = [
@@ -98,22 +98,7 @@ class OrcaCLI:
 
     def read_latest_message(self, selector: str = DEFAULT_MESSAGE_SELECTOR) -> str:
         """Read the text of the latest matching assistant message via ``orca eval``."""
-        selector_js = json.dumps(selector)
-        expression = (
-            "(() => {"
-            f" const els = document.querySelectorAll({selector_js});"
-            " if (els.length > 0) {"
-            "   const el = els[els.length - 1];"
-            "   const codes = el.querySelectorAll('pre');"
-            "   if (codes.length > 0) {"
-            "     const raw = (codes[codes.length - 1].textContent || '').trim();"
-            "     if (raw) return raw;"
-            "   }"
-            "   return (el.innerText || el.textContent || '').trim();"
-            " }"
-            " return (document.body ? (document.body.innerText || '') : '').trim();"
-            "})()"
-        )
+        expression = build_read_latest_js(selector)
         data = self._run_json(["eval", "--expression", expression, *self._browser_scope()])
         result = data.get("result", data)
         if isinstance(result, dict):

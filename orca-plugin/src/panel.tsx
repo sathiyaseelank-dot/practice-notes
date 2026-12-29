@@ -103,7 +103,7 @@ async function showPrompt(): Promise<void> {
 async function cycleMode(): Promise<void> {
   const current = read(status)
   if (!current) return
-  const order: BridgeMode[] = ['allowlist', 'confirm', 'deny']
+  const order: BridgeMode[] = ['allowlist', 'confirm', 'deny', 'full']
   const nextMode = order[(order.indexOf(current.mode) + 1) % order.length]
   if (current.running) {
     const next = await plugin.request('bridge.start', {

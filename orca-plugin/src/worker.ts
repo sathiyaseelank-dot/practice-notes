@@ -36,7 +36,7 @@ let lastError: string | null = null
 let lastOutput: string | null = null
 
 function isBridgeMode(value: unknown): value is BridgeMode {
-  return value === 'allowlist' || value === 'confirm' || value === 'deny'
+  return value === 'allowlist' || value === 'confirm' || value === 'deny' || value === 'full'
 }
 
 async function loadConfig(orca: OrcaWorkerApi): Promise<StoredConfig> {
@@ -193,7 +193,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         '--page', pageId,
         '--message-selector', profile.messageSelector,
         '--submit-selector', profile.submitSelector,
-        '--transport', 'local',
+        '--transport', 'auto',
         '--max-steps', '50'
       ],
       { cwd: next.workspace, stdio: ['ignore', 'pipe', 'pipe'] }

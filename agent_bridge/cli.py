@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
 
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--workspace", default=".", help="Workspace root directory")
-    common.add_argument("--mode", choices=["allowlist", "confirm", "deny"], default="allowlist")
+    common.add_argument("--mode", choices=["allowlist", "confirm", "deny", "full"], default="allowlist")
     common.add_argument("--allowlist", default=None, help="Comma-separated allowed command prefixes")
     common.add_argument("--token", default=None, help="Override local auth token")
     common.add_argument("--log-file", default=None, help="Path to JSONL audit log")
