@@ -7,6 +7,8 @@ from typing import Any
 
 from .policy import Policy
 from .tool_schemas import TOOL_SCHEMAS
+from .tools_dev import DEV_TOOL_HANDLERS
+from .tools_fs import FS_TOOL_HANDLERS
 
 __all__ = ["TOOL_SCHEMAS", "TOOL_HANDLERS", "execute_tool", "_truncate"]
 
@@ -67,8 +69,30 @@ def _tool_file_read(policy: Policy, args: dict[str, Any]) -> dict[str, Any]:
     target = policy.resolve_path(path_arg)
     if not target.is_file():
         raise FileNotFoundError(f"File not found: {path_arg}")
-    content = target.read_text(encoding="utf-8", errors="replace")
-    content, truncated = _truncate(content, policy.max_output_bytes)
+    full = target.read_text(encoding="utf-8", errors="replace")
+    start_line = args.get("start_line")
+    end_line = args.get("end_line")
+    if start_line is not None or end_line is not None:
+        lines = full.splitlines()
+        total = len(lines)
+        start = int(start_line) if start_line is not None else 1
+        end = int(end_line) if end_line is not None else total
+        if start < 1:
+            raise ValueError("args.start_line must be >= 1")
+        if end < start:
+            raise ValueError("args.end_line must be >= start_line")
+        sliced = "\n".join(lines[start - 1 : end])
+        content, truncated = _truncate(sliced, policy.max_output_bytes)
+        return {
+            "ok": True,
+            "path": str(target.relative_to(policy.workspace)),
+            "start_line": start,
+            "end_line": min(end, total),
+            "total_lines": total,
+            "content": content,
+            "truncated": truncated,
+        }
+    content, truncated = _truncate(full, policy.max_output_bytes)
     return {
         "ok": True,
         "path": str(target.relative_to(policy.workspace)),
@@ -170,6 +194,8 @@ TOOL_HANDLERS = {
     "file_list": _tool_file_list,
     "file_patch": _tool_file_patch,
     "file_delete": _tool_file_delete,
+    **FS_TOOL_HANDLERS,
+    **DEV_TOOL_HANDLERS,
 }
 
 

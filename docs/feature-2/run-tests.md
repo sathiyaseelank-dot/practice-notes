@@ -1,6 +1,6 @@
 # `run_tests`
 
-- **Status:** Planned
+- **Status:** Done
 - **Priority:** Medium
 
 ## Goal
@@ -22,3 +22,10 @@ Dedicated test-runner tool with a higher default timeout (e.g., `60s`) so test s
 - Map `runner` to an explicit command list (no arbitrary shell strings).
 - Subject to policy mode (`deny` blocks execution).
 - Return `ok`, `exit_code`, `stdout`, `stderr`, and `truncated: bool`.
+
+## Acceptance criteria
+- [x] Supports `runner` values `unittest`, `pytest`, `cargo`, and `npm` via explicit arg lists (`shell=False`).
+- [x] Defaults `timeout_s` to `60.0`.
+- [x] Blocks execution in `deny` mode.
+- [x] Returns `ok`, `exit_code`, `stdout`, `stderr`, and `truncated: bool`.
+- [x] Has unit tests covering `deny` mode, invalid runner, and command execution.

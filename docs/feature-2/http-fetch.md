@@ -1,6 +1,6 @@
 # `http_fetch`
 
-- **Status:** Planned
+- **Status:** Done
 - **Priority:** Medium
 
 ## Goal
@@ -24,3 +24,10 @@ Let web chats test locally running servers (e.g. `http://127.0.0.1:7878/`) direc
 - Restrict to loopback hosts (`127.0.0.1`, `localhost`, `::1`) using `urllib.request` (stdlib only).
 - Truncate response body to `policy.max_output_bytes`.
 - Return HTTP status, selected headers, body, and `truncated: bool`.
+
+## Acceptance criteria
+- [x] Allows only loopback URLs (`127.0.0.1`, `localhost`, `::1`) with `http` or `https`.
+- [x] Rejects non-loopback hosts with `permission_denied`.
+- [x] Supports `GET` and `POST` with optional `body`, `headers`, and `timeout_s`.
+- [x] Uses stdlib `urllib.request` and truncates body to `policy.max_output_bytes`.
+- [x] Has unit tests covering non-loopback block and loopback `GET`.

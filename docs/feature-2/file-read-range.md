@@ -1,6 +1,6 @@
 # `file_read_range`
 
-- **Status:** Planned
+- **Status:** Done
 - **Priority:** High
 
 ## Goal
@@ -22,3 +22,10 @@ Allow reading a specific line range of a file (either as a dedicated `file_read_
 - 1-indexed inclusive line numbers.
 - Return `total_lines`, `start_line`, `end_line`, and `content`.
 - Backwards-compatible when `start_line` / `end_line` are omitted.
+
+## Acceptance criteria
+- [x] `file_read` accepts optional 1-indexed inclusive `start_line` and `end_line` args.
+- [x] Returns `total_lines`, `start_line`, `end_line`, and sliced `content`.
+- [x] Remains backwards-compatible when `start_line` / `end_line` are omitted.
+- [x] Rejects invalid ranges (`start_line < 1` or `end_line < start_line`).
+- [x] Has unit tests covering full read, range read, and invalid range.

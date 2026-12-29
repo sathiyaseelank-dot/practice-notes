@@ -43,11 +43,11 @@ When you want to call a tool, output a JSON block using this schema:
 
 Available tools:
 - shell_exec: {"command": "string", "cwd": ".", "timeout_s": 15}
-- file_read: {"path": "relative/path"}
-- file_write: {"path": "relative/path", "content": "string"}
-- file_patch: {"path": "relative/path", "target": "exact string", "replacement": "string"}
-- file_delete: {"path": "relative/path"}
-- file_list: {"path": "."}
+- file_read: {"path": "relative/path", "start_line": 1, "end_line": 120}
+- file_write / file_patch / file_delete / file_list / file_mkdir / file_move
+- file_search: {"pattern": "regex", "path": ".", "glob": "*.py"} | file_find: {"pattern": "**/*.py"}
+- git_info: {"action": "status|diff|log"} | run_tests: {"runner": "unittest|pytest|cargo|npm"}
+- http_fetch: {"url": "http://127.0.0.1:..."} | batch_exec: {"calls": [{"tool": "...", "args": {}}]}
 
 Important rules for this loop:
 - Do not emit tool_call fences or tool_result blocks yourself—use a standard json block with "tool" and "args".

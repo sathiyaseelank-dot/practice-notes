@@ -1,6 +1,6 @@
 # `file_search`
 
-- **Status:** Planned
+- **Status:** Done
 - **Priority:** High
 
 ## Goal
@@ -23,3 +23,10 @@ Search for a regex or literal string across UTF-8 text files in the workspace wi
 - Skip noisy directories: `.git`, `target`, `node_modules`, `__pycache__`, `.agent-bridge`.
 - Confine `path` with `policy.resolve_path()`.
 - Return structured matches: `[{"path": "...", "line": 12, "text": "..."}]` plus `truncated: bool`.
+
+## Acceptance criteria
+- [x] Supports regex pattern search across UTF-8 text files inside the workspace.
+- [x] Supports optional `path`, `glob`, and `max_results` filters.
+- [x] Skips `.git`, `target`, `node_modules`, `__pycache__`, and `.agent-bridge`.
+- [x] Rejects paths outside the workspace via `policy.resolve_path()`.
+- [x] Returns `ok`, `matches`, and `truncated` and has unit tests passing.
