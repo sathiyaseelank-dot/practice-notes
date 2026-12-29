@@ -1,6 +1,7 @@
 // Plugin worker that manages the local Python Agent Bridge (`agent_bridge.cli`).
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { OrcaWorkerApi } from 'orca/worker'
+import { clearApprovalsForProcess, handleApprovalStdout, registerApprovalHandlers } from './approvals'
 import type { BridgeMode, BridgeStatus } from './protocol'
 import {
   findBrowserPageId,
@@ -90,6 +91,7 @@ function stopLoopProcess(workspace?: string): void {
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
+  registerApprovalHandlers(orca)
   orca.panels.handle('bridge.status', async () => buildStatus(await loadConfig(orca)))
 
   orca.panels.handle('bridge.audit', async (input) => {
@@ -195,7 +197,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         '--transport', 'auto',
         '--max-steps', '50'
       ],
-      { cwd: next.workspace, stdio: ['ignore', 'pipe', 'pipe'] }
+      { cwd: next.workspace, stdio: ['pipe', 'pipe', 'pipe'] }
     )
     loopProc = child
     writePid(next.workspace, LOOP_PID_FILE, child.pid)
@@ -203,23 +205,18 @@ export default function activate(orca: OrcaWorkerApi): void {
 
     child.stdout?.on('data', (chunk: Buffer) => {
       const text = chunk.toString().trim()
-      if (text) {
-        lastOutput = text
-        emitStatus(orca, next)
-      }
+      if (!text) return
+      handleApprovalStdout(orca, child, text)
+      lastOutput = text
+      emitStatus(orca, next)
     })
     child.stderr?.on('data', (chunk: Buffer) => {
       const text = chunk.toString().trim()
-      if (text) {
-        lastError = text
-        emitStatus(orca, next)
-      }
+      if (text) { lastError = text; emitStatus(orca, next) }
     })
     child.on('exit', () => {
-      if (loopProc === child) {
-        loopProc = null
-        removePid(next.workspace, LOOP_PID_FILE)
-      }
+      clearApprovalsForProcess(orca, child)
+      if (loopProc === child) { loopProc = null; removePid(next.workspace, LOOP_PID_FILE) }
       emitStatus(orca, next)
     })
 

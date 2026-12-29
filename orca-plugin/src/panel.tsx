@@ -12,7 +12,8 @@ import {
   Text,
   type PanelContext
 } from 'orca'
-import type { AuditEntry, BridgeMode, BridgeStatus } from './protocol'
+import { ApprovalList } from './panel-approvals'
+import type { AuditEntry, BridgeMode, BridgeStatus, PendingApproval } from './protocol'
 
 type SiteProfile = 'gemini' | 'chatgpt' | 'claude'
 
@@ -20,6 +21,7 @@ const status = atom<BridgeStatus | null>(null)
 const busy = atom(false)
 const toolResult = atom<string | null>(null)
 const auditEntries = atom<AuditEntry[]>([])
+const approvals = atom<PendingApproval[]>([])
 const siteProfile = atom<SiteProfile>('siteProfile', 'gemini', { persist: 'plugin' })
 
 function applyStatus(next: BridgeStatus): void {
@@ -129,9 +131,11 @@ export function setup(ctx: PanelContext): void {
     plugin.on('bridge.changed', (next) => {
       applyStatus(next)
       void refreshAudit()
-    })
+    }),
+    plugin.on('bridge.approvals', (next) => set(approvals, next))
   )
   void plugin.request('bridge.status').then(applyStatus)
+  void plugin.request('bridge.approvals.list').then((res) => set(approvals, res.approvals))
   void refreshAudit()
 }
 
@@ -204,6 +208,8 @@ export default function Panel() {
           Refresh Log
         </Button>
       </Row>
+
+      <ApprovalList items={read(approvals)} />
 
       {s?.lastError ? (
         <Text size="xs" tone="danger">

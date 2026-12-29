@@ -1,6 +1,12 @@
 // The panel <-> worker contract, declared once: src/panel.tsx and src/worker.ts both read it.
 export type BridgeMode = 'allowlist' | 'confirm' | 'deny' | 'full'
 
+export interface PendingApproval {
+  id: string
+  command: string
+  ts: string
+}
+
 export interface AuditEntry {
   ts: string
   source?: string
@@ -45,6 +51,13 @@ declare module 'orca' {
     }
     /** Stop the Gemini browser loop. */
     'bridge.loop.stop': { output: BridgeStatus }
+    /** List pending interactive command approvals. */
+    'bridge.approvals.list': { output: { approvals: PendingApproval[] } }
+    /** Approve or deny a pending command approval. */
+    'bridge.approvals.decide': {
+      input: { id: string; decision: 'allow' | 'deny' | 'session' }
+      output: { ok: boolean }
+    }
     /** Run a single tool call via `python3 -m agent_bridge.cli run`. */
     'bridge.run': {
       input: {
@@ -59,5 +72,7 @@ declare module 'orca' {
   interface PluginPanelEvents {
     /** Posted to every open panel when bridge status changes. */
     'bridge.changed': BridgeStatus
+    /** Posted to every open panel when pending approvals change. */
+    'bridge.approvals': PendingApproval[]
   }
 }

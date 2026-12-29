@@ -1,6 +1,6 @@
 # Sprint A — Safety & Trust
 
-- **Status:** Planned
+- **Status:** Done
 - **Priority:** High
 
 ## Goals
@@ -17,6 +17,6 @@ Prevent accidental secret leaks, runaway loops, and silent denials in `confirm` 
 - [x] `policy.resolve_path()` or tool checks block sensitive files with `permission_denied`.
 - [x] Secret redactor masks common key/token patterns in `tool_result` payloads.
 - [x] `OrcaAgentLoop` stops or skips with `event: "loop_detected"` after repeated identical calls.
-- [ ] `confirm` mode presents an interactive Allow / Deny control in the sidebar UI.
+- [x] `confirm` mode presents an interactive Allow / Deny control in the sidebar UI.
 - [x] Unit tests cover sensitive file blocks, secret masking, and loop detection.
 - [x] `python3 -m unittest discover -s tests` and `orca plugin validate orca-plugin --json` pass.

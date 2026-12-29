@@ -20,6 +20,8 @@ from .tools import execute_tool
 
 
 def _interactive_confirm(command: str) -> bool:
+    payload = json.dumps({"command": command}, ensure_ascii=False)
+    print(f"[agent-bridge] APPROVAL_REQUIRED: {payload}", flush=True)
     try:
         answer = input(f"[agent-bridge] Allow shell command? {command!r} [y/N]: ")
     except EOFError:
