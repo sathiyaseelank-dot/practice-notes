@@ -7,7 +7,7 @@ import subprocess
 import time
 from typing import Any, Callable
 
-from .orca_parse import DEFAULT_INPUT_SELECTOR, DEFAULT_MESSAGE_SELECTOR, build_read_latest_js
+from .orca_parse import DEFAULT_INPUT_SELECTOR, DEFAULT_MESSAGE_SELECTOR, build_read_latest_js, build_tag_visible_input_js
 from .orca_terminal import _extract_sentinel_output, execute_in_orca_terminal
 
 __all__ = [
@@ -186,20 +186,35 @@ class OrcaCLI:
         input_selector: str = DEFAULT_INPUT_SELECTOR,
         submit_selector: str | None = None,
     ) -> None:
-        """Fill the web chat input box and submit it once ready."""
+        """Fill the visible web chat input box and submit it once ready."""
         self.dismiss_not_now_if_present()
+        target = input_selector
+        try:
+            data = self._run_json(["eval", "--expression", build_tag_visible_input_js(input_selector), *self._browser_scope()])
+            res = data.get("result", data)
+            val = res.get("value", res.get("result", False)) if isinstance(res, dict) else res
+            if val is True or (isinstance(val, str) and val.strip().lower() == "true"):
+                target = "[data-agent-bridge-input='1']"
+        except OrcaCLIError:
+            pass
         self._run(
-            ["fill", "--selector", input_selector, "--value-stdin", *self._browser_scope()],
+            ["fill", "--selector", target, "--value-stdin", *self._browser_scope()],
             input_text=text,
         )
         if submit_selector:
-            self.wait_until_send_ready(submit_selector)
-            try:
-                self._run(["click", "--selector", submit_selector, *self._browser_scope()])
-            except OrcaCLIError:
-                self._run(["keypress", "--key", "Enter", *self._browser_scope()])
-        else:
-            self._run(["keypress", "--key", "Enter", *self._browser_scope()])
+            ready = self.wait_until_send_ready(submit_selector)
+            if ready:
+                try:
+                    self._run(["click", "--selector", submit_selector, *self._browser_scope()])
+                    self.dismiss_not_now_if_present()
+                    return
+                except OrcaCLIError:
+                    pass
+        try:
+            self._run(["focus", "--selector", target, *self._browser_scope()])
+        except OrcaCLIError:
+            pass
+        self._run(["keypress", "--key", "Enter", *self._browser_scope()])
         self.dismiss_not_now_if_present()
 
     def list_terminals(self) -> list[dict[str, Any]]:

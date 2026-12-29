@@ -20,7 +20,8 @@ BASH_LABEL_RE = re.compile(
 )
 
 DEFAULT_MESSAGE_SELECTOR = (
-    "[data-message-author-role='assistant'], .assistant-message, .message-assistant, model-response"
+    "[data-message-author-role='assistant'], [data-chatgpt-assistant-response], "
+    ".assistant-message, .message-assistant, model-response"
 )
 DEFAULT_INPUT_SELECTOR = "div[role='textbox'][contenteditable='true'], textarea"
 
@@ -53,7 +54,7 @@ def build_read_latest_js(selector: str) -> str:
     return (
         "(() => {"
         f" const els = document.querySelectorAll({selector_js});"
-        " if (els.length === 0) return (document.body ? (document.body.innerText || '') : '').trim();"
+        " if (els.length === 0) return '';"
         " const el = els[els.length - 1];"
         " const pres = el.querySelectorAll('pre');"
         " const prose = (el.innerText || el.textContent || '').trim();"
@@ -67,6 +68,20 @@ def build_read_latest_js(selector: str) -> str:
         " const lang = lblEl ? (lblEl.textContent || '').trim().toLowerCase() : '';"
         " const fence = lang ? '```' + lang + '\\n' + raw + '\\n```' : '```\\n' + raw + '\\n```';"
         " return prose + '\\n\\n' + fence;"
+        "})()"
+    )
+
+
+def build_tag_visible_input_js(selector: str) -> str:
+    """Build the JS expression that marks the last visible input with a temp attribute."""
+    return (
+        "(() => {"
+        " document.querySelectorAll('[data-agent-bridge-input]').forEach(e => e.removeAttribute('data-agent-bridge-input'));"
+        f" const c = Array.from(document.querySelectorAll({json.dumps(selector)}))"
+        "   .filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; });"
+        " const t = c[c.length - 1];"
+        " if (t) t.setAttribute('data-agent-bridge-input', '1');"
+        " return Boolean(t);"
         "})()"
     )
 

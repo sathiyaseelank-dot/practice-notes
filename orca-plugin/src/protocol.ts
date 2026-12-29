@@ -33,7 +33,7 @@ declare module 'orca' {
     'bridge.prompt': { output: { prompt: string } }
     /** Start the local Agent Bridge server. */
     'bridge.start': {
-      input: { workspace?: string; port?: number; mode?: BridgeMode }
+      input: { workspace?: string; port?: number; mode?: BridgeMode; profile?: 'gemini' | 'chatgpt' | 'claude' }
       output: BridgeStatus
     }
     /** Stop the local Agent Bridge server. */

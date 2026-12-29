@@ -78,17 +78,13 @@ function emitStatus(orca: OrcaWorkerApi, config: StoredConfig): BridgeStatus {
 }
 
 function stopProcess(workspace?: string): void {
-  if (serverProc && serverProc.exitCode === null) {
-    serverProc.kill('SIGTERM')
-  }
+  if (serverProc && serverProc.exitCode === null) serverProc.kill('SIGTERM')
   serverProc = null
   if (workspace) killTrackedPid(workspace, SERVER_PID_FILE)
 }
 
 function stopLoopProcess(workspace?: string): void {
-  if (loopProc && loopProc.exitCode === null) {
-    loopProc.kill('SIGTERM')
-  }
+  if (loopProc && loopProc.exitCode === null) loopProc.kill('SIGTERM')
   loopProc = null
   if (workspace) killTrackedPid(workspace, LOOP_PID_FILE)
 }
@@ -146,12 +142,15 @@ export default function activate(orca: OrcaWorkerApi): void {
       emitStatus(orca, next)
     })
 
-    // Fire-and-forget: send the short tool_call JSON intro prompt to Gemini.
-    void findBrowserPageId(SITE_PROFILES.gemini.urlMatch).then(async (pageId) => {
+    const profileKey: SiteProfile =
+      input?.profile && input.profile in SITE_PROFILES ? input.profile : 'gemini'
+    const profile = SITE_PROFILES[profileKey]
+    // Fire-and-forget: send the short tool_call JSON intro prompt to the selected site tab.
+    void findBrowserPageId(profile.urlMatch).then(async (pageId) => {
       if (!pageId) return
-      const res = await sendPromptToTab(pageId, START_PROMPT, SITE_PROFILES.gemini.submitSelector)
-      lastOutput = res.ok ? `Sent tool prompt to Gemini tab ${pageId}` : lastOutput
-      lastError = res.ok ? lastError : `Failed to send prompt to Gemini: ${res.error ?? 'unknown error'}`
+      const res = await sendPromptToTab(pageId, START_PROMPT, profile.submitSelector)
+      lastOutput = res.ok ? `Sent tool prompt to ${profileKey} tab ${pageId}` : lastOutput
+      lastError = res.ok ? lastError : `Failed to send prompt to ${profileKey}: ${res.error ?? 'unknown error'}`
       emitStatus(orca, next)
     })
 

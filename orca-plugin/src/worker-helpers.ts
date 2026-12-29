@@ -21,8 +21,8 @@ export const SITE_PROFILES: Record<
   },
   chatgpt: {
     urlMatch: 'chatgpt.com',
-    messageSelector: "[data-message-author-role='assistant']",
-    submitSelector: 'button[data-testid="send-button"]'
+    messageSelector: "[data-message-author-role='assistant'], [data-chatgpt-assistant-response]",
+    submitSelector: 'button[data-testid="send-button"], button[aria-label="Send"], form button[type="submit"]'
   },
   claude: {
     urlMatch: 'claude.ai',
@@ -168,17 +168,21 @@ export function sendPromptToTab(
   prompt: string,
   submitSelector?: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const inputSelector = "div[role='textbox'][contenteditable='true'], textarea"
-  const dismissNotNow = (): Promise<void> =>
+  const inputSelector = "[data-agent-bridge-input='1']"
+  const evalQuiet = (expr: string): Promise<void> =>
     new Promise((resolve) => {
-      const expr =
-        "(() => { const b = Array.from(document.querySelectorAll('button')).find(x => !x.disabled && /^not\\s+now$/i.test((x.innerText || x.textContent || '').trim())); if (b) { b.click(); return true; } return false; })()"
-      execFile('orca', ['eval', '--expression', expr, '--page', pageId, '--json'], { timeout: 10_000 }, () =>
-        resolve()
-      )
+      execFile('orca', ['eval', '--expression', expr, '--page', pageId, '--json'], { timeout: 10_000 }, () => resolve())
     })
+  const tagVisibleInput = () =>
+    evalQuiet(
+      "(() => { document.querySelectorAll('[data-agent-bridge-input]').forEach(e => e.removeAttribute('data-agent-bridge-input')); const c = Array.from(document.querySelectorAll(\"div[role='textbox'][contenteditable='true'], textarea\")).filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }); const t = c[c.length - 1]; if (t) t.setAttribute('data-agent-bridge-input', '1'); return Boolean(t); })()"
+    )
+  const dismissNotNow = () =>
+    evalQuiet(
+      "(() => { const b = Array.from(document.querySelectorAll('button')).find(x => !x.disabled && /^not\\s+now$/i.test((x.innerText || x.textContent || '').trim())); if (b) { b.click(); return true; } return false; })()"
+    )
 
-  return dismissNotNow().then(
+  return dismissNotNow().then(tagVisibleInput).then(
     () =>
       new Promise((resolve) => {
         const fillProc = execFile(
@@ -191,10 +195,12 @@ export function sendPromptToTab(
               return
             }
             const pressEnter = () => {
-              execFile('orca', ['keypress', '--key', 'Enter', '--page', pageId], { timeout: 10_000 }, (kErr, _s, kStderr) => {
-                void dismissNotNow().finally(() => {
-                  if (kErr) resolve({ ok: false, error: (kStderr || kErr.message).trim() })
-                  else resolve({ ok: true })
+              execFile('orca', ['focus', '--selector', inputSelector, '--page', pageId], { timeout: 10_000 }, () => {
+                execFile('orca', ['keypress', '--key', 'Enter', '--page', pageId], { timeout: 10_000 }, (kErr, _s, kStderr) => {
+                  void dismissNotNow().finally(() => {
+                    if (kErr) resolve({ ok: false, error: (kStderr || kErr.message).trim() })
+                    else resolve({ ok: true })
+                  })
                 })
               })
             }

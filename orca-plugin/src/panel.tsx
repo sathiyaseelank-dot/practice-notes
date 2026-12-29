@@ -38,7 +38,8 @@ async function startServer(): Promise<void> {
     const next = await plugin.request('bridge.start', {
       workspace: current?.workspace,
       port: current?.port,
-      mode: current?.mode
+      mode: current?.mode,
+      profile: read(siteProfile)
     })
     applyStatus(next)
   } finally {
