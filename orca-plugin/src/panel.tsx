@@ -13,7 +13,8 @@ import {
   type PanelContext
 } from 'orca'
 import { ApprovalList } from './panel-approvals'
-import type { AuditEntry, BridgeMode, BridgeStatus, PendingApproval } from './protocol'
+import { LoopControls } from './panel-controls'
+import type { AuditEntry, BridgeMode, BridgeStatus, PendingApproval, TabInfo, TerminalInfo } from './protocol'
 
 type SiteProfile = 'gemini' | 'chatgpt' | 'claude'
 
@@ -22,6 +23,11 @@ const busy = atom(false)
 const toolResult = atom<string | null>(null)
 const auditEntries = atom<AuditEntry[]>([])
 const approvals = atom<PendingApproval[]>([])
+const tabs = atom<TabInfo[]>([])
+const terminals = atom<TerminalInfo[]>([])
+const selectedPage = atom<string>('selectedPage', '', { persist: 'plugin' })
+const selectedTerminal = atom<string>('selectedTerminal', '', { persist: 'plugin' })
+const maxSteps = atom<number>('maxSteps', 50, { persist: 'plugin' })
 const siteProfile = atom<SiteProfile>('siteProfile', 'gemini', { persist: 'plugin' })
 
 function applyStatus(next: BridgeStatus): void {
@@ -59,19 +65,32 @@ async function stopServer(): Promise<void> {
   }
 }
 
-async function startLoop(): Promise<void> {
+async function refreshTargets(): Promise<void> {
+  const res = await plugin.request('bridge.targets.list')
+  set(tabs, res.tabs)
+  set(terminals, res.terminals)
+}
+
+async function startLoop(resume = false): Promise<void> {
   set(busy, true)
   try {
     const current = read(status)
     const next = await plugin.request('bridge.loop.start', {
       workspace: current?.workspace,
       mode: current?.mode,
+      page: read(selectedPage) || undefined,
+      terminal: read(selectedTerminal) || undefined,
+      maxSteps: read(maxSteps),
+      resume,
       profile: read(siteProfile)
     })
     applyStatus(next)
-  } finally {
-    set(busy, false)
-  }
+  } finally { set(busy, false) }
+}
+
+async function emergencyStop(): Promise<void> {
+  set(busy, true)
+  try { applyStatus(await plugin.request('bridge.emergencyStop')) } finally { set(busy, false) }
 }
 
 async function stopLoop(): Promise<void> {
@@ -136,6 +155,7 @@ export function setup(ctx: PanelContext): void {
   )
   void plugin.request('bridge.status').then(applyStatus)
   void plugin.request('bridge.approvals.list').then((res) => set(approvals, res.approvals))
+  void refreshTargets()
   void refreshAudit()
 }
 
@@ -169,69 +189,53 @@ export default function Panel() {
 
       <Row gap="xs">
         {s?.running ? (
-          <Button variant="ghost" disabled={isBusy} onPress={stopServer}>
-            Stop Server
-          </Button>
+          <Button variant="ghost" disabled={isBusy} onPress={stopServer}>Stop Server</Button>
         ) : (
-          <Button disabled={isBusy || s === null} onPress={startServer}>
-            Start Server
-          </Button>
+          <Button disabled={isBusy || s === null} onPress={startServer}>Start Server</Button>
         )}
         {s?.loopRunning ? (
-          <Button variant="ghost" disabled={isBusy} onPress={stopLoop}>
-            Stop Loop
-          </Button>
+          <Button variant="ghost" disabled={isBusy} onPress={stopLoop}>Stop Loop</Button>
         ) : (
-          <Button disabled={isBusy || s === null} onPress={startLoop}>
-            Start Loop
-          </Button>
+          <Button disabled={isBusy || s === null} onPress={() => void startLoop(false)}>Start Loop</Button>
         )}
       </Row>
-
       <Row gap="xs">
-        <Button variant="ghost" disabled={isBusy || s === null} onPress={cycleMode}>
-          Mode: {s?.mode ?? '-'}
-        </Button>
-        <Button variant="ghost" disabled={isBusy} onPress={cycleProfile}>
-          Site: {profile}
-        </Button>
+        <Button variant="ghost" disabled={isBusy || s === null} onPress={cycleMode}>Mode: {s?.mode ?? '-'}</Button>
+        <Button variant="ghost" disabled={isBusy} onPress={cycleProfile}>Site: {profile}</Button>
+      </Row>
+      <Row gap="xs">
+        <Button variant="ghost" disabled={isBusy} onPress={listFiles}>List Files</Button>
+        <Button variant="ghost" disabled={isBusy} onPress={showPrompt}>System Prompt</Button>
+        <Button variant="ghost" disabled={isBusy} onPress={() => void refreshAudit()}>Refresh Log</Button>
       </Row>
 
-      <Row gap="xs">
-        <Button variant="ghost" disabled={isBusy} onPress={listFiles}>
-          List Files
-        </Button>
-        <Button variant="ghost" disabled={isBusy} onPress={showPrompt}>
-          System Prompt
-        </Button>
-        <Button variant="ghost" disabled={isBusy} onPress={() => void refreshAudit()}>
-          Refresh Log
-        </Button>
-      </Row>
+      <LoopControls
+        tabs={read(tabs)} terminals={read(terminals)}
+        selectedPage={read(selectedPage) || null} selectedTerminal={read(selectedTerminal) || null}
+        maxSteps={read(maxSteps)} loopRunning={Boolean(s?.loopRunning)} busy={isBusy}
+        onCycleTab={() => {
+          const l = read(tabs); const i = l.findIndex((t) => t.id === read(selectedPage))
+          set(selectedPage, l.length ? (i + 1 >= l.length ? '' : l[i + 1].id) : '')
+        }}
+        onCycleTerminal={() => {
+          const l = read(terminals); const i = l.findIndex((t) => t.handle === read(selectedTerminal))
+          set(selectedTerminal, l.length ? (i + 1 >= l.length ? '' : l[i + 1].handle) : '')
+        }}
+        onCycleMaxSteps={() => {
+          const o = [20, 50, 100, 200]
+          set(maxSteps, o[(o.indexOf(read(maxSteps)) + 1) % o.length])
+        }}
+        onRefreshTargets={() => void refreshTargets()} onPauseLoop={() => void stopLoop()}
+        onResumeLoop={() => void startLoop(true)} onEmergencyStop={() => void emergencyStop()}
+      />
 
       <ApprovalList items={read(approvals)} />
 
-      {s?.lastError ? (
-        <Text size="xs" tone="danger">
-          {s.lastError}
-        </Text>
-      ) : null}
-
-      {output ? (
-        <Text size="xs" mono>
-          {output}
-        </Text>
-      ) : s?.lastOutput ? (
-        <Text size="xs" muted mono>
-          {s.lastOutput}
-        </Text>
-      ) : null}
-
+      {s?.lastError ? <Text size="xs" tone="danger">{s.lastError}</Text> : null}
+      {output ? <Text size="xs" mono>{output}</Text> : s?.lastOutput ? <Text size="xs" muted mono>{s.lastOutput}</Text> : null}
       {entries.length > 0 ? (
         <Stack gap="xs">
-          <Text size="xs" muted>
-            Recent audit log ({entries.length}):
-          </Text>
+          <Text size="xs" muted>Recent audit log ({entries.length}):</Text>
           {entries.map((entry, idx) => (
             <Text key={`${entry.ts}-${idx}`} size="xs" mono muted>
               {entry.tool ?? entry.event ?? 'event'} · {entry.ok === false ? 'ERR' : 'OK'} · {entry.source ?? '-'}

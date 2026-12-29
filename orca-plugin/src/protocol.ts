@@ -7,6 +7,18 @@ export interface PendingApproval {
   ts: string
 }
 
+export interface TabInfo {
+  id: string
+  title: string
+  url: string
+  active: boolean
+}
+
+export interface TerminalInfo {
+  handle: string
+  title: string
+}
+
 export interface AuditEntry {
   ts: string
   source?: string
@@ -46,11 +58,23 @@ declare module 'orca' {
     'bridge.stop': { output: BridgeStatus }
     /** Start the Gemini browser loop (`agent_bridge.cli orca-loop`). */
     'bridge.loop.start': {
-      input?: { workspace?: string; mode?: BridgeMode; page?: string; profile?: 'gemini' | 'chatgpt' | 'claude' }
+      input?: {
+        workspace?: string
+        mode?: BridgeMode
+        page?: string
+        terminal?: string
+        maxSteps?: number
+        resume?: boolean
+        profile?: 'gemini' | 'chatgpt' | 'claude'
+      }
       output: BridgeStatus
     }
     /** Stop the Gemini browser loop. */
     'bridge.loop.stop': { output: BridgeStatus }
+    /** List open Orca browser tabs and terminals. */
+    'bridge.targets.list': { output: { tabs: TabInfo[]; terminals: TerminalInfo[] } }
+    /** Immediately stop loop and server processes. */
+    'bridge.emergencyStop': { output: BridgeStatus }
     /** List pending interactive command approvals. */
     'bridge.approvals.list': { output: { approvals: PendingApproval[] } }
     /** Approve or deny a pending command approval. */

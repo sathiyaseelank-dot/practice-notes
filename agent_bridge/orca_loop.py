@@ -18,6 +18,7 @@ from .orca_parse import (
     should_auto_execute_bash,
 )
 from .policy import Policy
+from .session import is_task_complete, load_session, save_session
 from .tools import execute_tool
 
 __all__ = [
@@ -46,6 +47,7 @@ class OrcaLoopConfig:
     command_timeout_s: float = 30.0
     max_steps: int = 20
     max_repeats: int = 3
+    session_path: str | None = None
     once: bool = False
     dry_run: bool = False
 
@@ -89,11 +91,8 @@ class OrcaAgentLoop:
 
         allowed, reason = self.policy.authorize_command(command)
         if not allowed:
-            result = {"ok": False, "error": reason, "error_type": "permission_denied"}
-            self.policy.audit.record(
-                {"source": "orca-loop", "tool": tool, "args": args, "ok": False, "error": reason, "transport": "policy"}
-            )
-            return result
+            self.policy.audit.record({"source": "orca-loop", "tool": tool, "args": args, "ok": False, "error": reason, "transport": "policy"})
+            return {"ok": False, "error": reason, "error_type": "permission_denied"}
 
         handle = self._resolve_terminal_handle()
         if handle:
@@ -129,15 +128,8 @@ class OrcaAgentLoop:
                     return result
 
         if self.config.transport == "terminal":
-            result = {
-                "ok": False,
-                "error": "No Orca terminal handle available",
-                "error_type": "OrcaCLIError",
-                "transport": "terminal",
-            }
-            self.policy.audit.record(
-                {"source": "orca-loop", "transport": "terminal", "tool": tool, "args": args, "ok": False, "error": result["error"]}
-            )
+            result = {"ok": False, "error": "No Orca terminal handle available", "error_type": "OrcaCLIError", "transport": "terminal"}
+            self.policy.audit.record({"source": "orca-loop", "transport": "terminal", "tool": tool, "args": args, "ok": False, "error": result["error"]})
             return result
 
         result = execute_tool(self.policy, tool, args, source="orca-loop")
@@ -149,6 +141,8 @@ class OrcaAgentLoop:
         if hasattr(self.orca, "is_generating") and self.orca.is_generating():
             return {"status": "generating"}
         message = self.orca.read_latest_message(self.config.message_selector)
+        if is_task_complete(message):
+            return {"status": "completed"}
         tool_call = parse_tool_call(message)
         if tool_call is None:
             return {"status": "no_tool_call"}
@@ -221,11 +215,23 @@ class OrcaAgentLoop:
         }
 
     def run(self) -> dict[str, Any]:
-        """Loop until ``max_steps`` is reached, ``once`` is set, or Ctrl+C is pressed."""
+        """Loop until ``max_steps``, completion marker, ``once``, or Ctrl+C."""
+        from pathlib import Path
+        s_path = Path(self.config.session_path) if self.config.session_path else None
+        if s_path and not self.seen_hashes and self.steps_executed == 0:
+            saved = load_session(s_path)
+            self.seen_hashes = saved["seen_hashes"]
+            self.recent_calls = saved["recent_calls"]
+            self.steps_executed = saved["steps_executed"]
         stop_reason = "max_steps"
         try:
             while self.steps_executed < self.config.max_steps:
                 outcome = self.step()
+                if s_path:
+                    save_session(s_path, seen_hashes=self.seen_hashes, recent_calls=self.recent_calls, steps_executed=self.steps_executed)
+                if outcome["status"] == "completed":
+                    stop_reason = "completed"
+                    break
                 if self.config.once:
                     stop_reason = "once"
                     break

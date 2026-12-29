@@ -94,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     orca_p.add_argument("--poll-interval", type=float, default=1.5, help="Seconds between polls")
     orca_p.add_argument("--command-timeout", type=float, default=30.0, help="Seconds before terminal command timeout")
     orca_p.add_argument("--max-steps", type=int, default=20, help="Maximum number of tool calls to execute")
+    orca_p.add_argument("--resume", action="store_true", help="Resume state from .agent-bridge/session.json")
     orca_p.add_argument("--once", action="store_true", help="Run a single poll/execute cycle and exit")
     orca_p.add_argument("--dry-run", action="store_true", help="Parse tool calls without executing or submitting")
 
@@ -137,6 +138,7 @@ def main(argv: list[str] | None = None) -> int:
             poll_interval_s=args.poll_interval,
             command_timeout_s=args.command_timeout,
             max_steps=args.max_steps,
+            session_path=str(policy.workspace / STATE_DIR_NAME / "session.json") if args.resume else None,
             once=args.once,
             dry_run=args.dry_run,
         )

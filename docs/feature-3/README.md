@@ -5,7 +5,7 @@ Follow-up roadmap after Feature 2 (`462df9c`). Focuses on making a **single brow
 | Sprint | Focus | Priority | Status | Spec |
 |---|---|---|---|---|
 | Sprint A | Safety & Trust | High | Done | [sprint-a/safety-and-trust.md](./sprint-a/safety-and-trust.md) |
-| Sprint B | Selectors & Control | High | Planned | [sprint-b/selectors-and-control.md](./sprint-b/selectors-and-control.md) |
+| Sprint B | Selectors & Control | High | Done | [sprint-b/selectors-and-control.md](./sprint-b/selectors-and-control.md) |
 | Sprint C | Checkpoints & Diff | High | Planned | [sprint-c/checkpoints-and-diff.md](./sprint-c/checkpoints-and-diff.md) |
 | Sprint D | Multi-Agent & Future Automation | Later | Planned | [sprint-d/multi-agent-and-orchestration.md](./sprint-d/multi-agent-and-orchestration.md) |
 

@@ -1,6 +1,6 @@
 # Sprint B — Selectors & Control
 
-- **Status:** Planned
+- **Status:** Done
 - **Priority:** High
 
 ## Goals
@@ -16,9 +16,9 @@ Eliminate hardcoded paths/tabs/step limits and give the user direct control over
 7. **Project instructions loading** — Automatically inspect `AGENTS.md`, `.agents.md`, or `CLAUDE.md` when starting a session.
 
 ## Acceptance criteria
-- [ ] Sidebar shows dropdowns/selectors for workspace, browser tab, and terminal.
-- [ ] `max_steps` is configurable from the panel and passed to `orca-loop`.
-- [ ] Pause and Resume preserve session state without re-executing seen messages.
-- [ ] Emergency stop terminates the loop and any managed subprocesses immediately.
-- [ ] Interrupted sessions can be resumed from saved state in `.agent-bridge/`.
-- [ ] `python3 -m unittest discover -s tests` and `orca plugin validate orca-plugin --json` pass.
+- [x] Sidebar shows dropdowns/selectors for workspace, browser tab, and terminal.
+- [x] `max_steps` is configurable from the panel and passed to `orca-loop`.
+- [x] Pause and Resume preserve session state without re-executing seen messages.
+- [x] Emergency stop terminates the loop and any managed subprocesses immediately.
+- [x] Interrupted sessions can be resumed from saved state in `.agent-bridge/`.
+- [x] `python3 -m unittest discover -s tests` and `orca plugin validate orca-plugin --json` pass.

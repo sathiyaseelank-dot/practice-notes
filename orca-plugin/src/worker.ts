@@ -2,6 +2,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { clearApprovalsForProcess, handleApprovalStdout, registerApprovalHandlers } from './approvals'
+import { registerDiscoveryHandlers } from './discovery'
 import type { BridgeMode, BridgeStatus } from './protocol'
 import {
   findBrowserPageId,
@@ -92,6 +93,7 @@ function stopLoopProcess(workspace?: string): void {
 
 export default function activate(orca: OrcaWorkerApi): void {
   registerApprovalHandlers(orca)
+  registerDiscoveryHandlers(orca)
   orca.panels.handle('bridge.status', async () => buildStatus(await loadConfig(orca)))
 
   orca.panels.handle('bridge.audit', async (input) => {
@@ -131,16 +133,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     })
     child.stderr?.on('data', (chunk: Buffer) => {
       const text = chunk.toString().trim()
-      if (text) {
-        lastError = text
-        emitStatus(orca, next)
-      }
+      if (text) { lastError = text; emitStatus(orca, next) }
     })
     child.on('exit', () => {
-      if (serverProc === child) {
-        serverProc = null
-        removePid(next.workspace, SERVER_PID_FILE)
-      }
+      if (serverProc === child) { serverProc = null; removePid(next.workspace, SERVER_PID_FILE) }
       emitStatus(orca, next)
     })
 
@@ -185,20 +181,16 @@ export default function activate(orca: OrcaWorkerApi): void {
       return emitStatus(orca, next)
     }
 
-    const child = spawn(
-      'python3',
-      [
-        '-m', 'agent_bridge.cli', 'orca-loop',
-        '--workspace', next.workspace,
-        '--mode', next.mode,
-        '--page', pageId,
-        '--message-selector', profile.messageSelector,
-        '--submit-selector', profile.submitSelector,
-        '--transport', 'auto',
-        '--max-steps', '50'
-      ],
-      { cwd: next.workspace, stdio: ['pipe', 'pipe', 'pipe'] }
-    )
+    const maxSteps = typeof input?.maxSteps === 'number' && input.maxSteps > 0 ? Math.floor(input.maxSteps) : 50
+    const args = [
+      '-m', 'agent_bridge.cli', 'orca-loop',
+      '--workspace', next.workspace, '--mode', next.mode, '--page', pageId,
+      '--message-selector', profile.messageSelector, '--submit-selector', profile.submitSelector,
+      '--transport', 'auto', '--max-steps', String(maxSteps)
+    ]
+    if (input?.terminal?.trim()) args.push('--terminal', input.terminal.trim())
+    if (input?.resume) args.push('--resume')
+    const child = spawn('python3', args, { cwd: next.workspace, stdio: ['pipe', 'pipe', 'pipe'] })
     loopProc = child
     writePid(next.workspace, LOOP_PID_FILE, child.pid)
     lastOutput = `${profileKey} loop attached to tab ${pageId}`
@@ -226,6 +218,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('bridge.loop.stop', async () => {
     const config = await loadConfig(orca)
     stopLoopProcess(config.workspace)
+    return emitStatus(orca, config)
+  })
+  orca.panels.handle('bridge.emergencyStop', async () => {
+    const config = await loadConfig(orca)
+    stopLoopProcess(config.workspace)
+    stopProcess(config.workspace)
+    lastOutput = 'Emergency stop triggered'
     return emitStatus(orca, config)
   })
 
